@@ -103,6 +103,9 @@ void revealCell(GameBoard* board, int startRow, int startCol) {
     Position* stack = (Position*)malloc(maxSize * sizeof(Position));
     if (!stack) return;
     
+    startCell->isRevealed = true;
+    board->revealedCount++;
+    
     int top = 0;
     stack[top].row = startRow;
     stack[top].col = startCol;
@@ -113,33 +116,23 @@ void revealCell(GameBoard* board, int startRow, int startCol) {
         int r = stack[top].row;
         int c = stack[top].col;
         
-        Cell* cell = getCell(board, r, c);
-        if (!cell || cell->isRevealed || cell->hasFlag || cell->isMine) continue;
+        if (board->cells[r * board->cols + c].mineCount != 0) continue;
         
-        cell->isRevealed = true;
-        board->revealedCount++;
+        int rMin = r > 0 ? r - 1 : 0;
+        int rMax = r < board->rows - 1 ? r + 1 : board->rows - 1;
+        int cMin = c > 0 ? c - 1 : 0;
+        int cMax = c < board->cols - 1 ? c + 1 : board->cols - 1;
         
-        if (cell->mineCount == 0) {
-            for (int i = r - 1; i <= r + 1; i++) {
-                for (int j = c - 1; j <= c + 1; j++) {
-                    if (i < 0 || i >= board->rows || j < 0 || j >= board->cols) continue;
-                    
-                    Cell* nb = getCell(board, i, j);
-                    if (nb && !nb->isRevealed && !nb->hasFlag && !nb->isMine) {
-                        bool already = false;
-                        for (int k = 0; k < top; k++) {
-                            if (stack[k].row == i && stack[k].col == j) {
-                                already = true;
-                                break;
-                            }
-                        }
-                        if (!already) {
-                            stack[top].row = i;
-                            stack[top].col = j;
-                            top++;
-                        }
-                    }
-                }
+        for (int i = rMin; i <= rMax; i++) {
+            for (int j = cMin; j <= cMax; j++) {
+                Cell* nb = &board->cells[i * board->cols + j];
+                if (nb->isRevealed || nb->hasFlag || nb->isMine) continue;
+                
+                nb->isRevealed = true;
+                board->revealedCount++;
+                stack[top].row = i;
+                stack[top].col = j;
+                top++;
             }
         }
     }
