@@ -319,17 +319,12 @@ int main(void) {
     return 0;
 }
 
-// ============================================================
-// ПОЛНАЯ РЕАЛИЗАЦИЯ runGame
-// ============================================================
 void runGame(Difficulty diff, HighScores* scores, int difficultyId, GameMode mode) {
-    // Для режима DUAL BOT используем отдельную функцию
     if (mode == MODE_DUAL_BOT) {
         runDualBotGame(diff, scores, difficultyId);
         return;
     }
     
-    // === ОДИНОЧНЫЙ РЕЖИМ (HUMAN, BOT_SIMPLE, BOT_HARD) ===
     GameBoard board;
     if (!initGameBoard(&board, diff.rows, diff.cols, diff.bombs, diff.difficulty)) {
         return;
@@ -369,7 +364,6 @@ void runGame(Difficulty diff, HighScores* scores, int difficultyId, GameMode mod
         
         if (!gameOver && !win) {
             if (mode == MODE_HUMAN) {
-                // Логика человеческого игрока
                 if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
                     if (mouse.y >= diff.headerHeight && mouse.y < diff.windowHeight - diff.borderSize) {
                         int col = (mouse.x - diff.borderSize) / diff.cellSize;
@@ -424,8 +418,7 @@ void runGame(Difficulty diff, HighScores* scores, int difficultyId, GameMode mod
                         if (row >= 0 && row < diff.rows && col >= 0 && col < diff.cols) {
                             Cell* cell = getCell(&board, row, col);
                             if (cell && !cell->isRevealed) {
-                                cell->hasFlag = !cell->hasFlag;
-                                board.flagsPlaced += cell->hasFlag ? 1 : -1;
+                                setCellFlag(&board, row, col, !cell->hasFlag);
                                 
                                 if (checkVictory(&board)) {
                                     win = true;
@@ -437,7 +430,6 @@ void runGame(Difficulty diff, HighScores* scores, int difficultyId, GameMode mod
                     }
                 }
             } else {
-                // Режим ботов
                 double now = GetTime();
                 if (now - lastBotMove >= BOT_DELAY) {
                     bool moveResult = (mode == MODE_BOT_SIMPLE) ? botMakeMoveSimple(&board) : botMakeMoveHard(&board);
