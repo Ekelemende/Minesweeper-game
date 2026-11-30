@@ -10,13 +10,6 @@ void initCell(Cell* cell) {
     cell->isAnimating = false;
     cell->mineCount = 0;
     cell->isMine = false;
-    cell->special = '#';
-}
-
-Cell* getCell(const GameBoard* board, int row, int col) {
-    if (!board || !board->cells) return NULL;
-    if (row < 0 || row >= board->rows || col < 0 || col >= board->cols) return NULL;
-    return &board->cells[row * board->cols + col];
 }
 
 bool initGameBoard(GameBoard* board, int rows, int cols, int mines, int difficulty) {
@@ -247,6 +240,5 @@ void cloneBoardForDual(const GameBoard* src, GameBoard* dst) {
         dst->cells[i].hasFlag = false;
         dst->cells[i].hasExploded = false;
         dst->cells[i].isAnimating = false;
-        dst->cells[i].special = '#';
     }
 }
