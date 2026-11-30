@@ -27,6 +27,8 @@ bool initGameBoard(GameBoard* board, int rows, int cols, int mines, int difficul
     board->totalMines = mines;
     board->flagsPlaced = 0;
     board->revealedCount = 0;
+    board->correctFlags = 0;
+    board->mineRevealed = 0;
     board->firstMove = true;
     board->difficulty = difficulty;
     
@@ -86,6 +88,23 @@ void placeMines(GameBoard* board, int firstRow, int firstCol) {
             cell->mineCount = cnt;
         }
     }
+    
+    board->correctFlags = 0;
+    board->mineRevealed = 0;
+    for (int i = 0; i < totalCells; i++) {
+        if (board->cells[i].isMine && board->cells[i].hasFlag) board->correctFlags++;
+        if (board->cells[i].isMine && board->cells[i].isRevealed) board->mineRevealed++;
+    }
+}
+
+void setCellFlag(GameBoard* board, int row, int col, bool flag) {
+    Cell* cell = getCell(board, row, col);
+    if (!cell || cell->hasFlag == flag) return;
+    
+    cell->hasFlag = flag;
+    int delta = flag ? 1 : -1;
+    board->flagsPlaced += delta;
+    if (cell->isMine) board->correctFlags += delta;
 }
 
 void revealCell(GameBoard* board, int startRow, int startCol) {
@@ -96,6 +115,7 @@ void revealCell(GameBoard* board, int startRow, int startCol) {
     
     if (startCell->isMine) {
         startCell->isRevealed = true;
+        board->mineRevealed++;
         return;
     }
     
@@ -143,13 +163,8 @@ void revealCell(GameBoard* board, int startRow, int startCol) {
 bool checkVictory(const GameBoard* board) {
     if (!board || !board->cells) return false;
     
-    int totalCells = board->rows * board->cols;
-    for (int i = 0; i < totalCells; i++) {
-        const Cell* c = &board->cells[i];
-        if (c->isMine && !c->hasFlag) return false;
-        if (!c->isMine && !c->isRevealed) return false;
-    }
-    return true;
+    return board->revealedCount == board->rows * board->cols - board->totalMines &&
+           board->correctFlags == board->totalMines;
 }
 
 int countFlagsAround(const GameBoard* board, int row, int col) {
@@ -200,27 +215,12 @@ void getNeighborsUnexposed(const GameBoard* board, int row, int col, Position ne
 
 bool hasRevealedMine(const GameBoard* board) {
     if (!board || !board->cells) return false;
-    
-    int totalCells = board->rows * board->cols;
-    for (int i = 0; i < totalCells; i++) {
-        if (board->cells[i].isMine && board->cells[i].isRevealed) {
-            return true;
-        }
-    }
-    return false;
+    return board->mineRevealed > 0;
 }
 
 int getSafeRevealedCount(const GameBoard* board) {
     if (!board || !board->cells) return 0;
-    
-    int cnt = 0;
-    int totalCells = board->rows * board->cols;
-    for (int i = 0; i < totalCells; i++) {
-        if (board->cells[i].isRevealed && !board->cells[i].isMine) {
-            cnt++;
-        }
-    }
-    return cnt;
+    return board->revealedCount;
 }
 
 void cloneBoardForDual(const GameBoard* src, GameBoard* dst) {
@@ -231,6 +231,8 @@ void cloneBoardForDual(const GameBoard* src, GameBoard* dst) {
     dst->totalMines = src->totalMines;
     dst->flagsPlaced = 0;
     dst->revealedCount = 0;
+    dst->correctFlags = 0;
+    dst->mineRevealed = 0;
     dst->firstMove = false;
     dst->difficulty = src->difficulty;
     
