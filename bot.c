@@ -28,8 +28,8 @@ typedef struct {
     int required[MAX_COMP_CONSTRAINTS];
     int cnt[MAX_COMP_CONSTRAINTS];
     int rem[MAX_COMP_CONSTRAINTS];
-    int cur[MAX_COMPONENT_SIZE];      
-    int mineCounts[MAX_COMPONENT_SIZE]; 
+    int cur[MAX_COMPONENT_SIZE];
+    int mineCounts[MAX_COMPONENT_SIZE];
     int totalValid;
 } BruteState;
 
@@ -64,8 +64,7 @@ bool executeRandomMove(GameBoard* board, Move moves[], int moveCount) {
     if (m.isFlag) {
         Cell* cell = getCell(board, m.row, m.col);
         if (cell && !cell->hasFlag) {
-            cell->hasFlag = true;
-            board->flagsPlaced++;
+            setCellFlag(board, m.row, m.col, true);
         }
     } else {
         revealCell(board, m.row, m.col);
@@ -394,8 +393,7 @@ bool solveByBruteForce(GameBoard* board) {
             if (res.isFlag) {
                 Cell* cell = getCell(board, res.bestRow, res.bestCol);
                 if (cell && !cell->hasFlag) {
-                    cell->hasFlag = true;
-                    board->flagsPlaced++;
+                    setCellFlag(board, res.bestRow, res.bestCol, true);
                 }
             } else {
                 revealCell(board, res.bestRow, res.bestCol);
