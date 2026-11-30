@@ -2,6 +2,8 @@
 #define GAME_H
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
 #define MAX_ROWS 30
 #define MAX_COLS 30
@@ -21,9 +23,8 @@ typedef struct {
     bool hasFlag;
     bool hasExploded;
     bool isAnimating;
-    int mineCount;
     bool isMine;
-    char special;
+    uint8_t mineCount;
 } Cell;
 
 typedef struct {
@@ -44,7 +45,11 @@ typedef struct {
 } Position;
 
 void initCell(Cell* cell);
-Cell* getCell(const GameBoard* board, int row, int col);
+static inline Cell* getCell(const GameBoard* board, int row, int col) {
+    if (!board || !board->cells) return NULL;
+    if (row < 0 || row >= board->rows || col < 0 || col >= board->cols) return NULL;
+    return &board->cells[row * board->cols + col];
+}
 bool initGameBoard(GameBoard* board, int rows, int cols, int mines, int difficulty);
 void cleanupGameBoard(GameBoard* board);
 void placeMines(GameBoard* board, int firstRow, int firstCol);
