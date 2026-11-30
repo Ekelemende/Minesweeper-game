@@ -4,9 +4,9 @@
 #include <stdio.h>
 #include "game.h"
 
-#define MAX_CONSTRAINTS (MAX_ROWS * MAX_COLS * 8)
-#define MAX_UNKNOWN_CELLS (MAX_ROWS * MAX_COLS)
-#define MAX_COMPONENT_SIZE 24
+#define MAX_CONSTRAINT_BUF (MAX_ROWS * MAX_COLS)
+#define MAX_BRUTE_TOTAL_UNKNOWN 60
+#define MAX_BRUTE_UNKNOWN 30
 
 typedef struct {
     int row, col;
@@ -44,16 +44,7 @@ typedef struct {
 bool canMakeUnsafeRandomMove(const GameBoard* board) {
     if (!board) return false;
     
-    int totalCells = board->rows * board->cols;
-    int safeRevealed = 0;
-    
-    for (int i = 0; i < totalCells; i++) {
-        if (board->cells[i].isRevealed && !board->cells[i].isMine) {
-            safeRevealed++;
-        }
-    }
-    
-    return ((double)safeRevealed / totalCells) > 0.35;
+    return ((double)board->revealedCount / (board->rows * board->cols)) > 0.35;
 }
 
 bool executeRandomMove(GameBoard* board, Move moves[], int moveCount) {
@@ -76,72 +67,62 @@ int collectUnknownAndConstraints(const GameBoard* board, UnknownCellInfo unknown
                                  Constraint constraints[], int* constrCount, int indexMap[MAX_ROWS][MAX_COLS]) {
     if (!board || !unknown || !constraints || !constrCount) return 0;
     
+    const int rows = board->rows;
+    const int cols = board->cols;
+    const Cell* cells = board->cells;
     int unknownCount = 0;
     *constrCount = 0;
     
-    for (int i = 0; i < board->rows; i++) {
-        for (int j = 0; j < board->cols; j++) {
+    for (int i = 0; i < rows; i++) {
+        for (int j = 0; j < cols; j++) {
             indexMap[i][j] = -1;
         }
     }
     
-    for (int i = 0; i < board->rows; i++) {
-        for (int j = 0; j < board->cols; j++) {
-            const Cell* cell = getCell(board, i, j);
+    for (int i = 0; i < rows; i++) {
+        const int rMin = i > 0 ? i - 1 : 0;
+        const int rMax = i < rows - 1 ? i + 1 : rows - 1;
+        
+        for (int j = 0; j < cols; j++) {
+            const Cell* cell = &cells[i * cols + j];
             if (!cell->isRevealed || cell->mineCount == 0) continue;
             
-            for (int dr = -1; dr <= 1; dr++) {
-                for (int dc = -1; dc <= 1; dc++) {
-                    if (dr == 0 && dc == 0) continue;
-                    int r = i + dr, c = j + dc;
-                    if (r < 0 || r >= board->rows || c < 0 || c >= board->cols) continue;
+            const int cMin = j > 0 ? j - 1 : 0;
+            const int cMax = j < cols - 1 ? j + 1 : cols - 1;
+            
+            int flags = 0;
+            int nbCount = 0;
+            int neighborIdx[8];
+            
+            for (int r = rMin; r <= rMax; r++) {
+                for (int c = cMin; c <= cMax; c++) {
+                    if (r == i && c == j) continue;
+                    const Cell* nb = &cells[r * cols + c];
                     
-                    const Cell* nb = getCell(board, r, c);
-                    if (nb && !nb->isRevealed && !nb->hasFlag && indexMap[r][c] == -1 && unknownCount < MAX_UNKNOWN_CELLS) {
-                        indexMap[r][c] = unknownCount;
-                        unknown[unknownCount].row = r;
-                        unknown[unknownCount].col = c;
-                        unknown[unknownCount].index = unknownCount;
-                        unknownCount++;
+                    if (nb->hasFlag) {
+                        flags++;
+                        continue;
                     }
+                    if (nb->isRevealed) continue;
+                    
+                    int idx = indexMap[r][c];
+                    if (idx == -1) {
+                        if (unknownCount >= MAX_UNKNOWN_CELLS) continue;
+                        idx = unknownCount++;
+                        indexMap[r][c] = idx;
+                        unknown[idx].row = r;
+                        unknown[idx].col = c;
+                        unknown[idx].index = idx;
+                    }
+                    neighborIdx[nbCount++] = idx;
                 }
             }
-        }
-    }
-    
-    if (unknownCount == 0) return 0;
-    
-    for (int i = 0; i < board->rows; i++) {
-        for (int j = 0; j < board->cols; j++) {
-            const Cell* cell = getCell(board, i, j);
-            if (!cell->isRevealed || cell->mineCount == 0) continue;
             
-            int flags = countFlagsAround(board, i, j);
             int required = cell->mineCount - flags;
             if (required < 0) required = 0;
-            
-            int neighborIdx[8];
-            int nbCount = 0;
-            
-            for (int dr = -1; dr <= 1; dr++) {
-                for (int dc = -1; dc <= 1; dc++) {
-                    if (dr == 0 && dc == 0) continue;
-                    int r = i + dr, c = j + dc;
-                    if (r < 0 || r >= board->rows || c < 0 || c >= board->cols) continue;
-                    
-                    const Cell* nb = getCell(board, r, c);
-                    if (nb && !nb->isRevealed && !nb->hasFlag) {
-                        int idx = indexMap[r][c];
-                        if (idx != -1 && idx < unknownCount) {
-                            neighborIdx[nbCount++] = idx;
-                        }
-                    }
-                }
-            }
-            
             if (nbCount == 0 || required > nbCount) continue;
             
-            if (*constrCount < MAX_CONSTRAINTS) {
+            if (*constrCount < MAX_CONSTRAINT_BUF) {
                 Constraint* cstr = &constraints[*constrCount];
                 cstr->neighborCount = nbCount;
                 cstr->requiredMines = required;
@@ -224,7 +205,7 @@ void splitIntoComponents(int unknownCount, const Constraint constraints[], int c
     
     int newId = 0;
     int mapping[MAX_UNKNOWN_CELLS];
-    for (int i = 0; i < MAX_UNKNOWN_CELLS; i++) mapping[i] = -1;
+    for (int i = 0; i < unknownCount; i++) mapping[i] = -1;
     
     for (int i = 0; i < unknownCount; i++) {
         if (mapping[componentId[i]] == -1) {
@@ -301,38 +282,20 @@ bool solveByBruteForce(GameBoard* board) {
     int totalCells = board->rows * board->cols;
     for (int i = 0; i < totalCells; i++) {
         if (!board->cells[i].isRevealed && !board->cells[i].hasFlag) {
-            totalUnknown++;
+            if (++totalUnknown > MAX_BRUTE_TOTAL_UNKNOWN) return false;
         }
     }
     
-    if (totalUnknown > 60) return false;
-    
-    UnknownCellInfo* unknown = (UnknownCellInfo*)malloc(MAX_UNKNOWN_CELLS * sizeof(UnknownCellInfo));
-    Constraint* constraints = (Constraint*)malloc(MAX_CONSTRAINTS * sizeof(Constraint));
-    
-    if (!unknown || !constraints) {
-        free(unknown);
-        free(constraints);
-        return false;
-    }
-    
+    UnknownCellInfo unknown[MAX_UNKNOWN_CELLS];
+    Constraint constraints[MAX_CONSTRAINT_BUF];
+    Constraint compConstraints[MAX_CONSTRAINT_BUF];
     int indexMap[MAX_ROWS][MAX_COLS];
     int constrCount = 0;
     int unknownCount = collectUnknownAndConstraints(board, unknown, constraints, &constrCount, indexMap);
     
-    if (unknownCount <= 0 || unknownCount > 30) {
-        free(unknown);
-        free(constraints);
-        return false;
-    }
+    if (unknownCount <= 0 || unknownCount > MAX_BRUTE_UNKNOWN) return false;
     
-    int* componentId = (int*)malloc(unknownCount * sizeof(int));
-    if (!componentId) {
-        free(unknown);
-        free(constraints);
-        return false;
-    }
-    
+    int componentId[MAX_BRUTE_UNKNOWN];
     int numComponents = 0;
     splitIntoComponents(unknownCount, constraints, constrCount, componentId, &numComponents);
     
@@ -342,33 +305,23 @@ bool solveByBruteForce(GameBoard* board) {
     
     for (int comp = 0; comp < numComponents; comp++) {
         int compUnknownCount = 0;
-        int compIndices[MAX_UNKNOWN_CELLS];
-        int globalToLocal[MAX_UNKNOWN_CELLS];
-        
-        for (int i = 0; i < MAX_UNKNOWN_CELLS; i++) globalToLocal[i] = -1;
+        int compIndices[MAX_BRUTE_UNKNOWN];
+        int globalToLocal[MAX_BRUTE_UNKNOWN];
         
         for (int i = 0; i < unknownCount; i++) {
-            if (componentId[i] == comp && compUnknownCount < MAX_UNKNOWN_CELLS) {
+            if (componentId[i] == comp) {
                 globalToLocal[i] = compUnknownCount;
                 compIndices[compUnknownCount++] = i;
+            } else {
+                globalToLocal[i] = -1;
             }
         }
         
         if (compUnknownCount == 0 || compUnknownCount > MAX_COMPONENT_SIZE) continue;
         
-        Constraint compConstraints[MAX_CONSTRAINTS];
         int compConstrCount = 0;
-        
         for (int c = 0; c < constrCount; c++) {
-            bool allInComp = true;
-            for (int k = 0; k < constraints[c].neighborCount; k++) {
-                int idx = constraints[c].neighborIndices[k];
-                if (idx < 0 || idx >= unknownCount || componentId[idx] != comp) {
-                    allInComp = false;
-                    break;
-                }
-            }
-            if (!allInComp) continue;
+            if (componentId[constraints[c].neighborIndices[0]] != comp) continue;
             
             compConstraints[compConstrCount].neighborCount = constraints[c].neighborCount;
             compConstraints[compConstrCount].requiredMines = constraints[c].requiredMines;
@@ -378,15 +331,7 @@ bool solveByBruteForce(GameBoard* board) {
             compConstrCount++;
         }
         
-        int* localToGlobal = (int*)malloc(compUnknownCount * sizeof(int));
-        if (!localToGlobal) continue;
-        
-        for (int i = 0; i < compUnknownCount; i++) {
-            localToGlobal[i] = compIndices[i];
-        }
-        
-        ComponentResult res = analyzeComponent(unknown, compUnknownCount, compConstraints, compConstrCount, localToGlobal);
-        free(localToGlobal);
+        ComponentResult res = analyzeComponent(unknown, compUnknownCount, compConstraints, compConstrCount, compIndices);
         
         if (res.foundGuaranteed && res.bestRow >= 0 && res.bestRow < board->rows && 
             res.bestCol >= 0 && res.bestCol < board->cols) {
@@ -398,9 +343,6 @@ bool solveByBruteForce(GameBoard* board) {
             } else {
                 revealCell(board, res.bestRow, res.bestCol);
             }
-            free(unknown);
-            free(constraints);
-            free(componentId);
             return true;
         }
         
@@ -415,222 +357,141 @@ bool solveByBruteForce(GameBoard* board) {
     if (foundAnyMove && globalBestRow >= 0 && globalBestRow < board->rows && 
         globalBestCol >= 0 && globalBestCol < board->cols) {
         revealCell(board, globalBestRow, globalBestCol);
-        free(unknown);
-        free(constraints);
-        free(componentId);
         return true;
     }
     
-    free(unknown);
-    free(constraints);
-    free(componentId);
     return false;
+}
+
+#define MAX_MOVES (MAX_ROWS * MAX_COLS)
+
+static int collectForcedMoves(const GameBoard* board, Move moves[]) {
+    const int rows = board->rows;
+    const int cols = board->cols;
+    const Cell* cells = board->cells;
+    int moveCount = 0;
+    
+    for (int i = 0; i < rows; i++) {
+        const int rMin = i > 0 ? i - 1 : 0;
+        const int rMax = i < rows - 1 ? i + 1 : rows - 1;
+        
+        for (int j = 0; j < cols; j++) {
+            const Cell* cell = &cells[i * cols + j];
+            if (!cell->isRevealed || cell->mineCount == 0) continue;
+            
+            const int cMin = j > 0 ? j - 1 : 0;
+            const int cMax = j < cols - 1 ? j + 1 : cols - 1;
+            
+            int flags = 0;
+            int unexposed = 0;
+            Position nb[8];
+            
+            for (int r = rMin; r <= rMax; r++) {
+                for (int c = cMin; c <= cMax; c++) {
+                    if (r == i && c == j) continue;
+                    const Cell* n = &cells[r * cols + c];
+                    if (n->hasFlag) {
+                        flags++;
+                    } else if (!n->isRevealed) {
+                        nb[unexposed].row = r;
+                        nb[unexposed].col = c;
+                        unexposed++;
+                    }
+                }
+            }
+            
+            if (unexposed == 0) continue;
+            
+            bool allSafe = (cell->mineCount == flags);
+            bool allMines = !allSafe && (cell->mineCount - flags == unexposed);
+            if (!allSafe && !allMines) continue;
+            
+            if (moveCount + unexposed > MAX_MOVES) return moveCount;
+            for (int k = 0; k < unexposed; k++) {
+                moves[moveCount].row = nb[k].row;
+                moves[moveCount].col = nb[k].col;
+                moves[moveCount].isFlag = allMines;
+                moveCount++;
+            }
+        }
+    }
+    return moveCount;
+}
+
+static bool fallbackMove(GameBoard* board) {
+    bool canRisk = canMakeUnsafeRandomMove(board);
+    
+    Position closedCells[MAX_ROWS * MAX_COLS];
+    int closedCount = 0;
+    
+    for (int i = 0; i < board->rows; i++) {
+        for (int j = 0; j < board->cols; j++) {
+            const Cell* c = getCell(board, i, j);
+            if (!c->isRevealed && !c->hasFlag) {
+                closedCells[closedCount].row = i;
+                closedCells[closedCount].col = j;
+                closedCount++;
+            }
+        }
+    }
+    
+    if (closedCount == 0) return false;
+    
+    if (!canRisk) {
+        Position safeCells[MAX_ROWS * MAX_COLS];
+        int safeCount = 0;
+        
+        for (int i = 0; i < closedCount; i++) {
+            Cell* c = getCell(board, closedCells[i].row, closedCells[i].col);
+            if (c && !c->isMine) {
+                safeCells[safeCount++] = closedCells[i];
+            }
+        }
+        
+        if (safeCount > 0) {
+            int target = rand() % safeCount;
+            revealCell(board, safeCells[target].row, safeCells[target].col);
+            return true;
+        }
+    } else {
+        int target = rand() % closedCount;
+        revealCell(board, closedCells[target].row, closedCells[target].col);
+        return true;
+    }
+    
+    return false;
+}
+
+static bool botMove(GameBoard* board, bool useBruteForce) {
+    if (!board || !board->cells) return false;
+    
+    if (board->firstMove) {
+        int row = rand() % board->rows;
+        int col = rand() % board->cols;
+        placeMines(board, row, col);
+        board->firstMove = false;
+        revealCell(board, row, col);
+        return true;
+    }
+    
+    if (checkVictory(board)) return true;
+    
+    Move possibleMoves[MAX_MOVES];
+    int moveCount = collectForcedMoves(board, possibleMoves);
+    
+    if (moveCount > 0) {
+        return executeRandomMove(board, possibleMoves, moveCount);
+    }
+    
+    if (useBruteForce && solveByBruteForce(board)) return true;
+    
+    return fallbackMove(board);
 }
 
 bool botMakeMoveSimple(GameBoard* board) {
-    if (!board || !board->cells) return false;
-    
-    if (board->firstMove) {
-        int row = rand() % board->rows;
-        int col = rand() % board->cols;
-        placeMines(board, row, col);
-        board->firstMove = false;
-        revealCell(board, row, col);
-        return true;
-    }
-    
-    if (checkVictory(board)) return true;
-    
-    Move possibleMoves[MAX_ROWS * MAX_COLS];
-    int moveCount = 0;
-    
-    for (int i = 0; i < board->rows; i++) {
-        for (int j = 0; j < board->cols; j++) {
-            const Cell* cell = getCell(board, i, j);
-            if (!cell->isRevealed || cell->mineCount == 0) continue;
-            
-            int flags = countFlagsAround(board, i, j);
-            int unexposed = countUnexposedAround(board, i, j);
-            
-            if (cell->mineCount == flags && unexposed > 0) {
-                Position neighbors[8];
-                int nbCnt;
-                getNeighborsUnexposed(board, i, j, neighbors, &nbCnt);
-                for (int k = 0; k < nbCnt; k++) {
-                    Cell* nb = getCell(board, neighbors[k].row, neighbors[k].col);
-                    if (nb && !nb->isRevealed && !nb->hasFlag) {
-                        possibleMoves[moveCount].row = neighbors[k].row;
-                        possibleMoves[moveCount].col = neighbors[k].col;
-                        possibleMoves[moveCount].isFlag = false;
-                        moveCount++;
-                    }
-                }
-            }
-            else if (cell->mineCount - flags == unexposed && unexposed > 0) {
-                Position neighbors[8];
-                int nbCnt;
-                getNeighborsUnexposed(board, i, j, neighbors, &nbCnt);
-                for (int k = 0; k < nbCnt; k++) {
-                    Cell* nb = getCell(board, neighbors[k].row, neighbors[k].col);
-                    if (nb && !nb->isRevealed && !nb->hasFlag) {
-                        possibleMoves[moveCount].row = neighbors[k].row;
-                        possibleMoves[moveCount].col = neighbors[k].col;
-                        possibleMoves[moveCount].isFlag = true;
-                        moveCount++;
-                    }
-                }
-            }
-        }
-    }
-    
-    if (moveCount > 0) {
-        return executeRandomMove(board, possibleMoves, moveCount);
-    }
-    
-    bool canRisk = canMakeUnsafeRandomMove(board);
-    
-    Position closedCells[MAX_ROWS * MAX_COLS];
-    int closedCount = 0;
-    
-    for (int i = 0; i < board->rows; i++) {
-        for (int j = 0; j < board->cols; j++) {
-            const Cell* c = getCell(board, i, j);
-            if (!c->isRevealed && !c->hasFlag) {
-                closedCells[closedCount].row = i;
-                closedCells[closedCount].col = j;
-                closedCount++;
-            }
-        }
-    }
-    
-    if (closedCount == 0) return false;
-    
-    if (!canRisk) {
-        Position safeCells[MAX_ROWS * MAX_COLS];
-        int safeCount = 0;
-        
-        for (int i = 0; i < closedCount; i++) {
-            Cell* c = getCell(board, closedCells[i].row, closedCells[i].col);
-            if (c && !c->isMine) {
-                safeCells[safeCount++] = closedCells[i];
-            }
-        }
-        
-        if (safeCount > 0) {
-            int target = rand() % safeCount;
-            revealCell(board, safeCells[target].row, safeCells[target].col);
-            return true;
-        }
-    } else {
-        int target = rand() % closedCount;
-        revealCell(board, closedCells[target].row, closedCells[target].col);
-        return true;
-    }
-    
-    return false;
+    return botMove(board, false);
 }
 
 bool botMakeMoveHard(GameBoard* board) {
-    if (!board || !board->cells) return false;
-    
-    if (board->firstMove) {
-        int row = rand() % board->rows;
-        int col = rand() % board->cols;
-        placeMines(board, row, col);
-        board->firstMove = false;
-        revealCell(board, row, col);
-        return true;
-    }
-    
-    if (checkVictory(board)) return true;
-    
-    Move possibleMoves[MAX_ROWS * MAX_COLS];
-    int moveCount = 0;
-    
-    for (int i = 0; i < board->rows; i++) {
-        for (int j = 0; j < board->cols; j++) {
-            const Cell* cell = getCell(board, i, j);
-            if (!cell->isRevealed || cell->mineCount == 0) continue;
-            
-            int flags = countFlagsAround(board, i, j);
-            int unexposed = countUnexposedAround(board, i, j);
-            
-            if (cell->mineCount == flags && unexposed > 0) {
-                Position neighbors[8];
-                int nbCnt;
-                getNeighborsUnexposed(board, i, j, neighbors, &nbCnt);
-                for (int k = 0; k < nbCnt; k++) {
-                    Cell* nb = getCell(board, neighbors[k].row, neighbors[k].col);
-                    if (nb && !nb->isRevealed && !nb->hasFlag) {
-                        possibleMoves[moveCount].row = neighbors[k].row;
-                        possibleMoves[moveCount].col = neighbors[k].col;
-                        possibleMoves[moveCount].isFlag = false;
-                        moveCount++;
-                    }
-                }
-            }
-            else if (cell->mineCount - flags == unexposed && unexposed > 0) {
-                Position neighbors[8];
-                int nbCnt;
-                getNeighborsUnexposed(board, i, j, neighbors, &nbCnt);
-                for (int k = 0; k < nbCnt; k++) {
-                    Cell* nb = getCell(board, neighbors[k].row, neighbors[k].col);
-                    if (nb && !nb->isRevealed && !nb->hasFlag) {
-                        possibleMoves[moveCount].row = neighbors[k].row;
-                        possibleMoves[moveCount].col = neighbors[k].col;
-                        possibleMoves[moveCount].isFlag = true;
-                        moveCount++;
-                    }
-                }
-            }
-        }
-    }
-    
-    if (moveCount > 0) {
-        return executeRandomMove(board, possibleMoves, moveCount);
-    }
-    
-    if (solveByBruteForce(board)) return true;
-    
-    bool canRisk = canMakeUnsafeRandomMove(board);
-    
-    Position closedCells[MAX_ROWS * MAX_COLS];
-    int closedCount = 0;
-    
-    for (int i = 0; i < board->rows; i++) {
-        for (int j = 0; j < board->cols; j++) {
-            const Cell* c = getCell(board, i, j);
-            if (!c->isRevealed && !c->hasFlag) {
-                closedCells[closedCount].row = i;
-                closedCells[closedCount].col = j;
-                closedCount++;
-            }
-        }
-    }
-    
-    if (closedCount == 0) return false;
-    
-    if (!canRisk) {
-        Position safeCells[MAX_ROWS * MAX_COLS];
-        int safeCount = 0;
-        
-        for (int i = 0; i < closedCount; i++) {
-            Cell* c = getCell(board, closedCells[i].row, closedCells[i].col);
-            if (c && !c->isMine) {
-                safeCells[safeCount++] = closedCells[i];
-            }
-        }
-        
-        if (safeCount > 0) {
-            int target = rand() % safeCount;
-            revealCell(board, safeCells[target].row, safeCells[target].col);
-            return true;
-        }
-    } else {
-        int target = rand() % closedCount;
-        revealCell(board, closedCells[target].row, closedCells[target].col);
-        return true;
-    }
-    
-    return false;
+    return botMove(board, true);
 }
