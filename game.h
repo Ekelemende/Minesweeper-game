@@ -33,6 +33,8 @@ typedef struct {
     int totalMines;
     int flagsPlaced;
     int revealedCount;
+    int correctFlags;
+    int mineRevealed;
     bool firstMove;
     int difficulty;
 } GameBoard;
@@ -47,6 +49,7 @@ bool initGameBoard(GameBoard* board, int rows, int cols, int mines, int difficul
 void cleanupGameBoard(GameBoard* board);
 void placeMines(GameBoard* board, int firstRow, int firstCol);
 void revealCell(GameBoard* board, int startRow, int startCol);
+void setCellFlag(GameBoard* board, int row, int col, bool flag);
 bool checkVictory(const GameBoard* board);
 int countFlagsAround(const GameBoard* board, int row, int col);
 int countUnexposedAround(const GameBoard* board, int row, int col);
@@ -55,4 +58,4 @@ bool hasRevealedMine(const GameBoard* board);
 int getSafeRevealedCount(const GameBoard* board);
 void cloneBoardForDual(const GameBoard* src, GameBoard* dst);
 
-#endif // GAME_H
+#endif
