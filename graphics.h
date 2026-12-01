@@ -35,6 +35,7 @@ void drawCell3D(int x, int y, int size, Color baseColor, bool raised);
 void drawFlag(int x, int y, int size);
 void drawSmallFlag(int x, int y, int size);
 void drawBomb(int x, int y, int size, bool isRed, bool hasWick);
+void clearBombCache(void);
 void drawExplosionBackground(int x, int y, int size, int frame);
 void drawRestartButton(int x, int y, int w, int h, bool hover);
 void drawInfoButton(int x, int y, int r, bool hover);
@@ -42,4 +43,4 @@ void drawAboutButton(int x, int y, int r, bool hover);
 void drawCell(const GameBoard* board, int row, int col, int x, int y, int size, bool isExplodedMine);
 Color getNumberColor(int num);
 
-#endif // GRAPHICS_H
+#endif
