@@ -163,7 +163,6 @@ bool processBotTurn(GameBoard* board, BotGameState* state, bool useHardLogic, do
 void runDualBotGame(Difficulty diff, HighScores* scores, int difficultyId) {
     Difficulty displayDiff = diff;
     
-    // Для EXPERT - вертикальное расположение
     if (diff.difficulty == 2) {
         int newCellSize = 23;
         displayDiff.cellSize = newCellSize;
@@ -267,7 +266,6 @@ void runDualBotGame(Difficulty diff, HighScores* scores, int difficultyId) {
             ClearBackground(COLOR_HEADER);
             DrawRectangle(0, 0, windowWidth, windowHeight, COLOR_HEADER);
             
-            // Верхнее поле (Simple Bot)
             DrawText("SIMPLE BOT", infoX + (infoPanelWidth - MeasureText("SIMPLE BOT", titleFontSize)) / 2, 
                      topFieldY + 150, titleFontSize, DARKBLUE);
             
@@ -316,7 +314,6 @@ void runDualBotGame(Difficulty diff, HighScores* scores, int difficultyId) {
                         topFieldY + displayDiff.cellSize * displayDiff.rows / 2 - gameOverFontSize / 2, gameOverFontSize, RED);
             }
             
-            // Нижнее поле (Advanced Bot)
             DrawText("ADVANCED BOT", infoX + (infoPanelWidth - MeasureText("ADVANCED BOT", titleFontSize)) / 2, 
                      bottomFieldY + 150, titleFontSize, DARKBLUE);
             
@@ -420,11 +417,11 @@ void runDualBotGame(Difficulty diff, HighScores* scores, int difficultyId) {
         cleanupGameBoard(&bot2Board);
         cleanupBotGameState(&bot1);
         cleanupBotGameState(&bot2);
+        clearBombCache();
         CloseWindow();
         return;
     }
     
-    // Для BEGINNER и INTERMEDIATE - горизонтальное расположение
     GameBoard tempBoard;
     if (!initGameBoard(&tempBoard, diff.rows, diff.cols, diff.bombs, diff.difficulty)) {
         return;
@@ -667,5 +664,6 @@ void runDualBotGame(Difficulty diff, HighScores* scores, int difficultyId) {
     cleanupGameBoard(&bot2Board);
     cleanupBotGameState(&bot1);
     cleanupBotGameState(&bot2);
+    clearBombCache();
     CloseWindow();
 }
