@@ -484,7 +484,6 @@ void runGame(Difficulty diff, HighScores* scores, int difficultyId, GameMode mod
             elapsedSeconds = (int)(GetTime() - startTime);
         }
         
-        // Анимация взрыва
         if (explosionActive && bombList) {
             if (simultaneousMode) {
                 if (explosionFrame < EXPLOSION_FRAMES) {
@@ -587,5 +586,6 @@ void runGame(Difficulty diff, HighScores* scores, int difficultyId, GameMode mod
     
     cleanupGameBoard(&board);
     if (bombList) free(bombList);
+    clearBombCache();
     CloseWindow();
 }
