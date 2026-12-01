@@ -65,7 +65,7 @@ void drawFlag(int x, int y, int size) {
     DrawRectangle(centerX + clothXOffset, flagTopY + clothYOffset, clothWidth, clothHeight, COLOR_FLAG_CLOTH);
 }
 
-void drawBomb(int x, int y, int size, bool isRed, bool hasWick) {
+static void drawBombBody(int x, int y, int size, bool isRed, bool hasWick) {
     int cx = x + size / 2;
     int cy = y + size / 2;
     Color bombDark = isRed ? (Color){180, 30, 30, 255} : (Color){15, 15, 20, 255};
@@ -100,11 +100,6 @@ void drawBomb(int x, int y, int size, bool isRed, bool hasWick) {
         DrawLineEx(points[2], points[3], size / 30.0f, (Color){101, 67, 33, 255});
         DrawLineEx(points[0], points[1], size / 30.0f, (Color){139, 90, 43, 255});
         
-        float pulse = (float)(GetTime() * 10);
-        int flicker = (int)pulse % 3;
-        DrawCircle(points[3].x, points[3].y, size / 15.0f + flicker, ORANGE);
-        DrawCircle(points[3].x, points[3].y, size / 25.0f + flicker / 2, YELLOW);
-        DrawCircle(points[3].x - 1, points[3].y - 1, size / 50.0f, WHITE);
     }
     
     int spikes[8][2] = {
@@ -120,6 +115,82 @@ void drawBomb(int x, int y, int size, bool isRed, bool hasWick) {
         DrawCircle(sx, sy, size / 20.0f, spikeColor);
         DrawCircle(sx - 1, sy - 1, size / 50.0f, isRed ? (Color){255, 120, 120, 255} : (Color){120, 120, 130, 255});
     }
+}
+
+static void drawBombFlame(int x, int y, int size) {
+    int cx = x + size / 2;
+    int cy = y + size / 2;
+    Vector2 tip = {cx + size / 3.5f, cy - size / 2.0f};
+    
+    float pulse = (float)(GetTime() * 10);
+    int flicker = (int)pulse % 3;
+    DrawCircle(tip.x, tip.y, size / 15.0f + flicker, ORANGE);
+    DrawCircle(tip.x, tip.y, size / 25.0f + flicker / 2, YELLOW);
+    DrawCircle(tip.x - 1, tip.y - 1, size / 50.0f, WHITE);
+}
+
+void drawBomb(int x, int y, int size, bool isRed, bool hasWick) {
+    drawBombBody(x, y, size, isRed, hasWick);
+    if (hasWick) drawBombFlame(x, y, size);
+}
+
+#define BOMB_SPRITE_MAX 16
+
+typedef struct {
+    int size;
+    bool isRed;
+    bool hasWick;
+    RenderTexture2D rt;
+} BombSprite;
+
+static BombSprite bombSprites[BOMB_SPRITE_MAX];
+static int bombSpriteCount = 0;
+
+static const BombSprite* getBombSprite(int size, bool isRed, bool hasWick) {
+    for (int i = 0; i < bombSpriteCount; i++) {
+        const BombSprite* s = &bombSprites[i];
+        if (s->size == size && s->isRed == isRed && s->hasWick == hasWick) return s;
+    }
+    if (bombSpriteCount >= BOMB_SPRITE_MAX) return NULL;
+    
+    RenderTexture2D rt = LoadRenderTexture(size, size);
+    if (rt.id == 0) return NULL;
+    
+    BeginTextureMode(rt);
+        drawCell3D(0, 0, size, COLOR_CELL_OPENED, false);
+        drawBombBody(0, 0, size, isRed, hasWick);
+        BeginBlendMode(BLEND_ADDITIVE);
+            DrawRectangle(0, 0, size, size, (Color){0, 0, 0, 255});
+        EndBlendMode();
+    EndTextureMode();
+    SetTextureFilter(rt.texture, TEXTURE_FILTER_POINT);
+    
+    BombSprite* s = &bombSprites[bombSpriteCount++];
+    s->size = size;
+    s->isRed = isRed;
+    s->hasWick = hasWick;
+    s->rt = rt;
+    return s;
+}
+
+void clearBombCache(void) {
+    if (IsWindowReady()) {
+        for (int i = 0; i < bombSpriteCount; i++) UnloadRenderTexture(bombSprites[i].rt);
+    }
+    bombSpriteCount = 0;
+}
+
+static void drawBombCell(int x, int y, int size, bool isRed, bool hasWick) {
+    const BombSprite* s = getBombSprite(size, isRed, hasWick);
+    if (!s) {
+        drawCell3D(x, y, size, COLOR_CELL_OPENED, false);
+        drawBomb(x, y, size, isRed, hasWick);
+        return;
+    }
+
+    DrawTextureRec(s->rt.texture, (Rectangle){0, 0, (float)size, -(float)size},
+                   (Vector2){(float)x, (float)y}, WHITE);
+    if (hasWick) drawBombFlame(x, y, size);
 }
 
 void drawExplosionBackground(int x, int y, int size, int frame) {
@@ -200,23 +271,25 @@ void drawCell(const GameBoard* board, int row, int col, int x, int y, int size, 
     const Cell* cell = getCell(board, row, col);
     if (!cell) return;
     
-    bool closed = !cell->isRevealed;
-    drawCell3D(x, y, size, closed ? COLOR_CELL_CLOSED : COLOR_CELL_OPENED, closed);
-    
-    if (cell->isRevealed) {
-        if (cell->isMine) {
-            drawBomb(x, y, size, isExplodedMine, !cell->hasExploded);
-        } else if (cell->mineCount > 0) {
-            char txt[2] = {cell->mineCount + '0', '\0'};
-            int fs = size / 2;
-            int tw = MeasureText(txt, fs);
-            DrawText(txt, x + (size - tw) / 2, y + (size - fs) / 2, fs, getNumberColor(cell->mineCount));
-        }
-    } else if (cell->hasFlag) {
-        if (size <= 30) {
-            drawSmallFlag(x, y, size);
-        } else {
-            drawFlag(x, y, size);
+    if (cell->isRevealed && cell->isMine) {
+        drawBombCell(x, y, size, isExplodedMine, !cell->hasExploded);
+    } else {
+        bool closed = !cell->isRevealed;
+        drawCell3D(x, y, size, closed ? COLOR_CELL_CLOSED : COLOR_CELL_OPENED, closed);
+        
+        if (cell->isRevealed) {
+            if (cell->mineCount > 0) {
+                char txt[2] = {cell->mineCount + '0', '\0'};
+                int fs = size / 2;
+                int tw = MeasureText(txt, fs);
+                DrawText(txt, x + (size - tw) / 2, y + (size - fs) / 2, fs, getNumberColor(cell->mineCount));
+            }
+        } else if (cell->hasFlag) {
+            if (size <= 30) {
+                drawSmallFlag(x, y, size);
+            } else {
+                drawFlag(x, y, size);
+            }
         }
     }
     
