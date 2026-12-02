@@ -1,5 +1,6 @@
 #include "bot.h"
 #include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 #include <stdio.h>
 #include "game.h"
@@ -25,10 +26,9 @@ typedef struct {
     int n;
     int varCount[MAX_COMPONENT_SIZE];
     int varCons[MAX_COMPONENT_SIZE][8];
+    int remAfter[MAX_COMPONENT_SIZE][8];
+    uint32_t mask[MAX_COMP_CONSTRAINTS];
     int required[MAX_COMP_CONSTRAINTS];
-    int cnt[MAX_COMP_CONSTRAINTS];
-    int rem[MAX_COMP_CONSTRAINTS];
-    int cur[MAX_COMPONENT_SIZE];
     int mineCounts[MAX_COMPONENT_SIZE];
     int totalValid;
 } BruteState;
@@ -78,7 +78,7 @@ int collectUnknownAndConstraints(const GameBoard* board, UnknownCellInfo unknown
             indexMap[i][j] = -1;
         }
     }
-    
+
     for (int i = 0; i < rows; i++) {
         const int rMin = i > 0 ? i - 1 : 0;
         const int rMax = i < rows - 1 ? i + 1 : rows - 1;
@@ -135,41 +135,36 @@ int collectUnknownAndConstraints(const GameBoard* board, UnknownCellInfo unknown
     return unknownCount;
 }
 
-void bruteForceRec(int idx, BruteState* s) {
+static inline int popcount32(uint32_t x) {
+    uint32_t r;
+    __asm__("xorl %0, %0\n\tpopcntl %1, %0" : "=&r"(r) : "r"(x) : "cc");
+    return (int)r;
+}
+
+void bruteForceRec(int idx, uint32_t mines, BruteState* s) {
     if (idx == s->n) {
         s->totalValid++;
-        for (int i = 0; i < s->n; i++) {
-            s->mineCounts[i] += s->cur[i];
+        while (mines) {
+            s->mineCounts[__builtin_ctz(mines)]++;
+            mines &= mines - 1;
         }
         return;
     }
 
+    unsigned allowed = 3;
     const int vc = s->varCount[idx];
-    for (int v = 0; v <= 1; v++) {
-        int applied = 0;
-        bool ok = true;
-        for (; applied < vc; applied++) {
-            int c = s->varCons[idx][applied];
-            s->cnt[c] += v;
-            s->rem[c]--;
-            if (s->cnt[c] > s->required[c] || s->cnt[c] + s->rem[c] < s->required[c]) {
-                ok = false;
-                applied++;
-                break;
-            }
-        }
-
-        if (ok) {
-            s->cur[idx] = v;
-            bruteForceRec(idx + 1, s);
-        }
-
-        for (int k = 0; k < applied; k++) {
-            int c = s->varCons[idx][k];
-            s->cnt[c] -= v;
-            s->rem[c]++;
-        }
+    for (int k = 0; k < vc; k++) {
+        int c = s->varCons[idx][k];
+        int need = s->required[c] - popcount32(mines & s->mask[c]);
+        unsigned rem = (unsigned)s->remAfter[idx][k];
+        unsigned ok0 = (unsigned)need <= rem;
+        unsigned ok1 = (unsigned)(need - 1) <= rem;
+        allowed &= ok0 | (ok1 << 1);
+        if (!allowed) return;
     }
+
+    if (allowed & 1u) bruteForceRec(idx + 1, mines, s);
+    if (allowed & 2u) bruteForceRec(idx + 1, mines | (1u << idx), s);
 }
 
 void splitIntoComponents(int unknownCount, const Constraint constraints[], int constrCount,
@@ -230,15 +225,27 @@ ComponentResult analyzeComponent(const UnknownCellInfo unknown[], int unknownCou
 
     for (int c = 0; c < constrCount; c++) {
         s.required[c] = constraints[c].requiredMines;
-        s.rem[c] = constraints[c].neighborCount;
+        
+        uint32_t mask = 0;
         for (int k = 0; k < constraints[c].neighborCount; k++) {
             int v = constraints[c].neighborIndices[k];
-            if (v < 0 || v >= unknownCount || s.varCount[v] >= 8) return res;
-            s.varCons[v][s.varCount[v]++] = c;
+            if (v < 0 || v >= unknownCount || ((mask >> v) & 1u)) return res;
+            mask |= 1u << v;
+        }
+        s.mask[c] = mask;
+        
+        int rem = constraints[c].neighborCount - 1;
+        while (mask) {
+            int v = __builtin_ctz(mask);
+            mask &= mask - 1;
+            if (s.varCount[v] >= 8) return res;
+            s.varCons[v][s.varCount[v]] = c;
+            s.remAfter[v][s.varCount[v]] = rem--;
+            s.varCount[v]++;
         }
     }
-
-    bruteForceRec(0, &s);
+    
+    bruteForceRec(0, 0u, &s);
 
     if (s.totalValid == 0) return res;
 
